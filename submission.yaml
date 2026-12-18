@@ -13,7 +13,7 @@
 # limitations under the License.
 
 name: topgo-harness
-model_api: google-cloud/gemini-4-neon
+model_api: google-cloud/glm-5.2
 install: >-
   uv venv --python 3.12 /opt/harness/venv
   && uv pip install --python /opt/harness/venv/bin/python -r {src}/requirements.txt
