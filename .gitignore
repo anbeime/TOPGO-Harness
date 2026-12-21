@@ -11,3 +11,5 @@ runs/
 *.log
 *.tmp
 *.bak
+# Kaggle page dumps kept for reference only; the kit build must not include them.
+_kaggle_note/

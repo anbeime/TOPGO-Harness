@@ -476,18 +476,21 @@ async def agent(session, messages, tools, until, final=False):
 
 
 def is_pass(text):
-  """Returns whether `text` names no gaps.
+  """Returns whether `text` explicitly names no gaps.
 
-  PASS alone in any letter case (Markdown emphasis and a full stop aside), or
-  an empty reply, names no gaps.
+  PASS alone in any letter case (Markdown emphasis and a full stop aside)
+  names no gaps. An empty reply is NOT a pass: a timed-out, truncated, or
+  crashed reviewer must not silently skip the fix round. Keep the failure
+  visible in the verdict instead, as a non-zero rollout exit is kept visible
+  in a trajectory.
 
   Args:
     text: Verdict text from the verifier or auditor.
 
   Returns:
-    `True` when the verdict is empty or equivalent to `PASS`.
+    `True` only when the verdict is equivalent to `PASS`.
   """
-  return text.strip("*_. \r\n\t").upper() in ("", "PASS")
+  return text.strip("*_. \r\n\t").upper() == "PASS"
 
 
 async def solve(session):
@@ -556,24 +559,36 @@ async def solve(session):
         f"## Task\n{task}\n\n## Plan and constraint checklist\n{plan}\n\n## The"
         f" engineer's summary\n{summary}"
     )
-    verdict = await agent(
-        session,
-        conversation(VERIFIER, session, review),
-        READ_ONLY,
-        until(CHECK_SHARE / 2),
+    verdict = (
+        await agent(
+            session,
+            conversation(VERIFIER, session, review),
+            READ_ONLY,
+            until(CHECK_SHARE / 2),
+        )
+        or (
+            "(no verdict: the reviewer returned empty -- re-check every HARD"
+            " constraint and report the gaps)"
+        )
     )
     await session.log(f"verifier: {verdict[:1000]}")
     if is_pass(verdict):
-      audit = await agent(
-          session,
-          conversation(AUDITOR, session, review),
-          READ_ONLY,
-          until(CHECK_SHARE / 4),
+      audit = (
+          await agent(
+              session,
+              conversation(AUDITOR, session, review),
+              READ_ONLY,
+              until(CHECK_SHARE / 4),
+          )
+          or (
+              "(no audit verdict: the reviewer returned empty -- re-audit"
+              " units, consistency, and placeholders)"
+          )
       )
       await session.log(f"auditor: {audit[:1000]}")
       verdict = audit
-    # a PASS from the auditor, an empty verdict, or a deadline that leaves no
-    # room for a fix round ends the loop
+    # only an explicit PASS, or a deadline that leaves no room for a fix round,
+    # ends the loop; an empty verdict stays visible as a gap to fix
     if is_pass(verdict) or not time_for(WRAP_UP_SEC):
       break
     work.append({
